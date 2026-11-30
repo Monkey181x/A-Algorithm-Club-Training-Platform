@@ -66,7 +66,10 @@ def fetch(kind,remote,state):
                 continue
             p=details[pid];raw=models.get(pid,{}).get('difficulty')
             difficulty=normalize_difficulty('atcoder', raw)
-            items[cid]['problems'].append(problem(pid,p.get('problem_index',pid),p['title'],f'https://atcoder.jp/contests/{cid}/tasks/{pid}',difficulty))
+            # A reused task can have a different index in each contest.
+            label = pair.get('problem_index') or p.get('problem_index') or pid
+            title = p.get('name') or p['title']
+            items[cid]['problems'].append(problem(pid, label, title, f'https://atcoder.jp/contests/{cid}/tasks/{pid}', difficulty))
         return list(items.values()),state,True
     if kind=='nowcoder':
         page=state.get('page',1)

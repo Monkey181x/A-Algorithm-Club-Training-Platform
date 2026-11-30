@@ -17,31 +17,19 @@ def accepted_keys(user,kind,binding_id=None):
     return ACEvidence([user.pk], platform=KINDS[kind], binding_id=binding_id).accepted_keys()
 
 
-def queue_refresh(kind,force=False,contest_id=None):
+def queue_refresh(kind,force=False):
     with transaction.atomic():
         catalog,_=TrackerCatalog.objects.get_or_create(kind=kind)
         catalog=TrackerCatalog.objects.select_for_update().get(pk=catalog.pk)
         now=timezone.now()
         if catalog.status=='pending' and catalog.requested_at and catalog.requested_at>now-timedelta(minutes=5):
-            if contest_id is not None:
-                raise ValueError('目录正在更新，请在完成后重查本场')
             return catalog
         if not force and catalog.updated_at and catalog.updated_at>now-timedelta(hours=6):
             return catalog
         if catalog.requested_at and catalog.requested_at>now-timedelta(seconds=60):
-            if contest_id is not None:
-                raise ValueError('刚刚更新过目录，请稍后重试')
             return catalog
-        state = {}
-        if contest_id is not None:
-            from .cf_tracker import round_groups
-            group = next(([e['id'] for e in group] for group in round_groups(catalog.contests)
-                          if any(e['id'] == contest_id for e in group)), None)
-            if not group:
-                raise KeyError(contest_id)
-            state = {'phase': 'cf_rosters', 'groups': [group]}
         catalog.token=uuid.uuid4();catalog.status='pending';catalog.error='';catalog.requested_at=now
-        catalog.refresh_state=state;catalog.save()
+        catalog.refresh_state={};catalog.save()
         from .tasks import refresh_tracker_catalog
         def enqueue():
             try:refresh_tracker_catalog.delay(kind,str(catalog.token))
@@ -57,15 +45,9 @@ def tracker(request,kind,refresh=False):
     if not membership_for(request):return api_error('请先加入团队',403)
     if refresh:
         if request.method!='POST':return api_error('仅支持 POST',405)
-        contest_id = request.GET.get('contest')
-        if contest_id is not None and (kind != 'codeforces' or not contest_id.isascii() or not contest_id.isdecimal()):
-            return api_error('比赛编号无效', 400)
-        try:
-            catalog=queue_refresh(kind,True,contest_id)
-        except KeyError:
-            return api_error('目录中没有这场比赛', 404)
-        except ValueError as exc:
-            return api_error(str(exc), 409)
+        if 'contest' in request.GET:
+            return api_error('仅支持刷新整个目录', 400)
+        catalog=queue_refresh(kind,True)
         if kind == 'icpc':
             from .tasks import enqueue_qoj_overlay
             for binding in PlatformBinding.objects.filter(user=request.user,platform='qoj').exclude(encrypted_credentials=''):
