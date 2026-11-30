@@ -4,6 +4,12 @@
   if (!root) return;
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const names = {icpc:'ICPC / CCPC',codeforces:'Codeforces',atcoder:'AtCoder',nowcoder:'牛客'};
+  const categories = {
+    icpc: ['ICPC', 'CCPC', '省赛'],
+    codeforces: ['Div. 1', 'Div. 1 + 2', 'Div. 2', 'Div. 3', 'Div. 4', 'Educational', '其他'],
+    atcoder: ['ABC', 'ARC', 'AGC', 'AHC', '每日训练', 'AWC', '其他'],
+    nowcoder: ['周赛', '小白月赛', '练习赛', '挑战赛', '寒假营', '多校', 'XCPC', '其他'],
+  };
   let kind = 'icpc', data, generation = 0, timer, active = false, selected = false, page = 1, queryTimer, series = '';
   const calendar = [...root.children].filter(el => !el.classList.contains('page-heading'));
   const mode = document.createElement('div'); mode.className = 'contest-center-modes segmented';
@@ -12,10 +18,19 @@
   const panel = document.createElement('section'); panel.id = 'trackerPanel'; panel.hidden = true;
   panel.innerHTML = `<div class="tracker-top"><div class="tracker-kind-tabs segmented" role="group" aria-label="Tracker 平台">${Object.entries(names).map(([key,name]) => `<button type="button" class="segment${key===kind?' active':''}" data-tracker-kind="${key}" aria-pressed="${key===kind}">${name}</button>`).join('')}</div><div class="tracker-actions"><button type="button" class="primary-button" id="trackerRefresh">刷新目录</button><button type="button" class="primary-button" id="trackerSync">同步账号</button><button type="button" class="primary-button" id="trackerClaim" hidden>领取奖励</button></div></div>
     <div class="tracker-summary"><div><span>比赛</span><strong id="trackerContestCount">—</strong></div><div><span>已完成</span><strong id="trackerCompleted">—</strong></div><div><span>已 AC</span><strong id="trackerSolved">—</strong></div></div>
-    <section class="panel tracker-browser"><div class="tracker-controls"><label class="tracker-search"><span class="sr-only">搜索比赛或题目</span><input id="trackerSearch" type="search" maxlength="100" placeholder="搜索比赛、题目…"></label><label>账号<select id="trackerAccount"><option value="">全部账号</option></select></label></div><div class="tracker-series-tabs segmented" role="group" aria-label="比赛类别">${['','ICPC','CCPC','省赛'].map(value=>`<button type="button" class="segment${value===''?' active':''}" data-tracker-series="${value}" aria-pressed="${value===''}">${value||'全部'}</button>`).join('')}</div>
+    <section class="panel tracker-browser"><div class="tracker-controls"><label class="tracker-search"><span class="sr-only">搜索比赛或题目</span><input id="trackerSearch" type="search" maxlength="100" placeholder="搜索比赛、题目…"></label><label>账号<select id="trackerAccount"><option value="">全部账号</option></select></label></div><div class="tracker-series-tabs segmented" role="tablist" aria-label="比赛类别"></div>
     <div class="tracker-status-row"><p id="trackerStatus" role="status"></p><span id="trackerUpdated"></span></div><div id="trackerMatrix" class="tracker-matrix" tabindex="0" aria-label="比赛题目矩阵"></div><div class="tracker-pagination"><span id="trackerResultCount"></span><button type="button" class="secondary-button" id="trackerPrev">上一页</button><span id="trackerPage"></span><button type="button" class="secondary-button" id="trackerNext">下一页</button></div></section>`;
   root.append(panel);
   const el = id => panel.querySelector('#'+id);
+  const seriesTabs = panel.querySelector('.tracker-series-tabs');
+  function renderSeriesTabs() {
+    seriesTabs.innerHTML = ['', ...categories[kind]].map(value => {
+      const current = value === series;
+      return `<button type="button" class="segment${current ? ' active' : ''}" data-tracker-series="${escape(value)}" role="tab" aria-selected="${current}" tabindex="${current ? 0 : -1}">${escape(value || '全部')}</button>`;
+    }).join('');
+    seriesTabs.scrollLeft = 0;
+  }
+  renderSeriesTabs();
   function syncTabs() {
     for (const group of [mode,...panel.querySelectorAll('.segmented')]) {
       if (group.getClientRects().length) window.syncSegmented?.(group);
@@ -57,7 +72,6 @@
   }
   function render() {
     options('trackerAccount',data.accounts.map(a => ({value:a.id,label:a.account})),'全部账号');
-    panel.querySelector('.tracker-series-tabs').hidden = kind !== 'icpc';
     el('trackerContestCount').textContent = data.total.toLocaleString();
     el('trackerCompleted').textContent = data.solved_contests.toLocaleString();
     el('trackerSolved').textContent = `${data.solved_problems.toLocaleString()} / ${data.problem_count.toLocaleString()}`;
@@ -74,7 +88,7 @@
     el('trackerStatus').textContent = [status, retry].filter(Boolean).join('；');
     el('trackerUpdated').textContent = data.updated_at ? new Date(data.updated_at).toLocaleString('zh-CN') : '';
     const width = Math.max(1,...data.contests.map(c=>c.problems.length));
-    el('trackerMatrix').innerHTML = data.contests.length ? `<table><thead><tr><th scope="col">比赛</th>${Array.from({length:width},(_,i)=>`<th scope="col">${i+1}</th>`).join('')}</tr></thead><tbody>${data.contests.map(c=>`<tr><th scope="row"><a href="${escape(c.url)}" target="_blank" rel="noopener noreferrer">${escape(c.title)}</a><div><span>${escape([c.year,c.category,c.site].filter(Boolean).join(' · '))}</span><strong>${c.solved} / ${c.problems.length} AC</strong></div>${kind==='codeforces' ? `<div><button type="button" class="secondary-button" data-recheck-contest="${escape(c.id)}" ${data.status==='pending'?'disabled':''}>重查本场</button>${c.reward_pending ? '<span>题目核对中</span>' : ''}</div>` : ''}</th>${c.problems.map(p=>`<td><a class="tracker-problem ${color(p)}${p.accepted?' is-ac':''}" href="${escape(p.url)}" target="_blank" rel="noopener noreferrer" aria-label="${escape(p.label+' '+p.title+(p.accepted?' 已 AC':''))}" title="${escape(p.title+(displayDifficulty(p.difficulty)!=null?' · '+displayDifficulty(p.difficulty):'')+(p.difficulty_source?' · '+p.difficulty_source:''))}"><strong>${escape(p.label)}</strong><small>${p.accepted?'✓ AC':displayDifficulty(p.difficulty)??({gold:'金',silver:'银',bronze:'铜',iron:'铁'}[p.tier] || '—')}</small></a>${p.reward?`<button type="button" class="tracker-reward" data-reward-key="${escape(p.claim_key)}" aria-label="领取 ${escape(p.label)} 的 ${p.reward} Coins">+${p.reward}</button>`:''}</td>`).join('')}${'<td></td>'.repeat(width-c.problems.length)}</tr>`).join('')}</tbody></table>` : `<div class="tracker-empty">${data.status==='pending'?'正在加载比赛…':data.status==='idle'?'点击“刷新目录”加载比赛':'暂无比赛'}</div>`;
+    el('trackerMatrix').innerHTML = data.contests.length ? `<table><thead><tr><th scope="col">比赛</th>${Array.from({length:width},(_,i)=>`<th scope="col">${i+1}</th>`).join('')}</tr></thead><tbody>${data.contests.map(c=>`<tr><th scope="row"><a href="${escape(c.url)}" target="_blank" rel="noopener noreferrer">${escape(c.title)}</a><div><span>${escape([c.year,c.category,c.site].filter(Boolean).join(' · '))}</span><strong>${c.solved} / ${c.problems.length} AC</strong></div>${kind==='codeforces' && c.reward_pending ? '<div><span>题目核对中</span></div>' : ''}</th>${c.problems.map(p=>`<td><a class="tracker-problem ${color(p)}${p.accepted?' is-ac':''}" href="${escape(p.url)}" target="_blank" rel="noopener noreferrer" aria-label="${escape(p.label+' '+p.title+(p.accepted?' 已 AC':''))}" title="${escape(p.title+(displayDifficulty(p.difficulty)!=null?' · '+displayDifficulty(p.difficulty):'')+(p.difficulty_source?' · '+p.difficulty_source:''))}"><strong>${escape(p.label)}</strong><small>${p.accepted?'✓ AC':displayDifficulty(p.difficulty)??({gold:'金',silver:'银',bronze:'铜',iron:'铁'}[p.tier] || '—')}</small></a>${p.reward?`<button type="button" class="tracker-reward" data-reward-key="${escape(p.claim_key)}" aria-label="领取 ${escape(p.label)} 的 ${p.reward} Coins">+${p.reward}</button>`:''}</td>`).join('')}${'<td></td>'.repeat(width-c.problems.length)}</tr>`).join('')}</tbody></table>` : `<div class="tracker-empty">${data.status==='pending'?'正在加载比赛…':data.status==='idle'?'点击“刷新目录”加载比赛':'暂无比赛'}</div>`;
     page = data.page;
     el('trackerResultCount').textContent = `${data.total} 场比赛`;
     el('trackerPage').textContent = `${page} / ${data.pages}`;
@@ -87,7 +101,7 @@
     const version = ++generation;
     const params = new URLSearchParams({page});
     for (const [key,id] of Object.entries({q:'trackerSearch',account:'trackerAccount'})) if(el(id).value) params.set(key,el(id).value);
-    if (kind==='icpc' && series) params.set('category',series);
+    if (series) params.set('category',series);
     try {
       const result = await request(`/api/trackers/${kind}?${params}`);
       if (version!==generation || !selected || !active) return;
@@ -100,11 +114,11 @@
     kind=button.dataset.trackerKind;page=1;data=null;series='';
     for(const select of panel.querySelectorAll('select')) {select.value='';delete select.dataset.signature;}
     el('trackerSearch').value='';
-    panel.querySelectorAll('[data-tracker-series]').forEach(b=>{b.classList.toggle('active',b.dataset.trackerSeries==='');});
+    renderSeriesTabs();
     panel.querySelectorAll('[data-tracker-kind]').forEach(b=>{b.classList.toggle('active',b===button);b.setAttribute('aria-pressed',String(b===button));});
     syncTabs();el('trackerMatrix').innerHTML='<div class="tracker-empty">正在加载…</div>';load();
   });
-  panel.querySelector('.tracker-series-tabs').addEventListener('click',event=>{
+  seriesTabs.addEventListener('click',event=>{
     const button=event.target.closest('[data-tracker-series]');if(!button)return;
     series=button.dataset.trackerSeries;page=1;
     panel.querySelectorAll('[data-tracker-series]').forEach(b=>b.classList.toggle('active',b===button));
@@ -118,19 +132,6 @@
     try {await request(`/api/trackers/${current}/refresh`,{method:'POST'});if(version===generation)await load();}
     catch(error){if(version===generation){el('trackerStatus').textContent=error.message;el('trackerRefresh').disabled=false;}}
   };
-  el('trackerMatrix').addEventListener('click', async event => {
-    const button = event.target.closest('[data-recheck-contest]');
-    if (!button) return;
-    const version = generation;
-    button.disabled = true;
-    try {
-      await request('/api/trackers/codeforces/refresh?contest=' + encodeURIComponent(button.dataset.recheckContest), {method:'POST'});
-      if (version === generation) await load();
-    } catch (error) {
-      if (version === generation) el('trackerStatus').textContent = error.message;
-      button.disabled = false;
-    }
-  });
   el('trackerSync').onclick=async()=>{
     const ids=data.accounts.filter(a=>!el('trackerAccount').value || String(a.id)===el('trackerAccount').value).map(a=>a.id);
     const version=generation;el('trackerSync').disabled=true;

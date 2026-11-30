@@ -101,24 +101,23 @@ class CodeforcesTrackerTests(TestCase):
         self.assertEqual(len(second[1]['problems']), 6)
         self.assertEqual(roster_queue(second, later.timestamp()), [])
 
-    def test_targeted_recheck_resolves_only_selected_pair_and_preserves_other_retries(self):
+    def test_refresh_rejects_contest_parameter_and_queues_full_refresh(self):
         from .test_contest_progress import ProgressTests
         ProgressTests.setUp(self)
-        retry = timezone.now().timestamp() + 86400
-        other = round_event(77, 'Div. 3', [])
-        for event in [*self.events, other]:
-            event['roster_retry_at'] = retry
-        catalog = TrackerCatalog.objects.create(kind='codeforces', contests=[*self.events, other])
-        response = self.client.post('/api/trackers/codeforces/refresh?contest=2288')
-        self.assertEqual(response.status_code, 202)
-        catalog.refresh_from_db()
-        self.assertEqual(catalog.refresh_state['groups'], [['2287', '2288']])
-        self.assertEqual(self.client.post('/api/trackers/codeforces/refresh?contest=77').status_code, 409)
-        with patch('club.cf_tracker.cf', side_effect=standings):
-            refresh_tracker_catalog('codeforces', str(catalog.token))
-        rows = self.client.get('/api/trackers/codeforces').json()
-        self.assertEqual((rows['status'], rows['retry_count'], rows['next_retry_at']), ('failed', 1, retry))
-        self.assertEqual(len(next(c for c in rows['contests'] if c['id'] == '2288')['problems']), 6)
+        url = '/api/trackers/codeforces/refresh'
+        with patch('club.tasks.refresh_tracker_catalog.delay') as enqueue:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.post(url + '?contest=2288')
+            self.assertEqual(response.status_code, 400)
+            self.assertFalse(TrackerCatalog.objects.filter(kind='codeforces').exists())
+            enqueue.assert_not_called()
+
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.post(url)
+            self.assertEqual(response.status_code, 202)
+            catalog = TrackerCatalog.objects.get(kind='codeforces')
+            self.assertEqual((catalog.status, catalog.refresh_state), ('pending', {}))
+            enqueue.assert_called_once_with('codeforces', str(catalog.token))
 
     def test_ambiguous_titles_do_not_share_identity(self):
         def ambiguous(remote, method, params):
